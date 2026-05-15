@@ -1,0 +1,84 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
+    
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          openjdk-11-jdk \
+          android-sdk \
+          build-essential \
+          python3-dev \
+          libffi-dev \
+          libssl-dev \
+          libjpeg-dev \
+          zlib1g-dev \
+          git \
+          wget \
+          unzip
+        
+        pip install --upgrade pip setuptools wheel
+        pip install cython kivy buildozer
+    
+    - name: Set up Android SDK
+      run: |
+        # Download Android SDK Command-line Tools
+        mkdir -p ~/android-sdk-linux/cmdline-tools
+        cd ~/android-sdk-linux/cmdline-tools
+        wget https://dl.google.com/android/repository/commandlinetools-linux-9862592_latest.zip
+        unzip -q commandlinetools-linux-9862592_latest.zip
+        mv cmdline-tools latest
+        
+        # Set ANDROID_HOME
+        export ANDROID_HOME=~/android-sdk-linux
+        export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
+        
+        # Accept licenses
+        yes | sdkmanager --licenses || true
+        
+        # Install SDK components
+        sdkmanager --no_https "platforms;android-33"
+        sdkmanager --no_https "build-tools;33.0.0"
+        sdkmanager --no_https "ndk;25.1.8937393"
+    
+    - name: Build APK
+      env:
+        ANDROID_HOME: ${{ runner.home }}/android-sdk-linux
+        PATH: ${{ runner.home }}/android-sdk-linux/cmdline-tools/latest/bin:${{ env.PATH }}
+      run: |
+        buildozer android release
+    
+    - name: Upload APK artifact
+      uses: actions/upload-artifact@v3
+      if: success()
+      with:
+        name: morabaraba-apk
+        path: bin/morabaraba-*-release*.apk
+        retention-days: 30
+    
+    - name: Create Release (on tag)
+      uses: softprops/action-gh-release@v1
+      if: startsWith(github.ref, 'refs/tags/')
+      with:
+        files: bin/morabaraba-*-release*.apk
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
